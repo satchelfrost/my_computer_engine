@@ -326,9 +326,11 @@ Model load_model_gltf_into_memory(const char *file_path)
     /* load images */
     size_t checkpoint = temp_save(); {
         for (size_t i = 0; i < data->images_count; i++) {
-            char *asset_name = (data->images[i].uri) ? data->images[i].uri : data->images[i].name;
-            const char *image_path = temp_sprintf(SV_Fmt"%s.png", SV_Arg(path_prefix), asset_name);
-            Image image = load_image(image_path);
+            const char *asset_name = NULL;
+            if (data->images[i].uri)       asset_name = data->images[i].uri;
+            else if (data->images[i].name) asset_name = temp_sprintf("%s.png", data->images[i].name);
+            else                           assert(0 && "image name and uri unspecified");
+            Image image = load_image(temp_sprintf(SV_Fmt"%s", SV_Arg(path_prefix), asset_name));
             image.type = model.images.items[i].type;
             da_append(&model.images, image);
         }
