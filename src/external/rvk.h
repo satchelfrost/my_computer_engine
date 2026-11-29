@@ -195,17 +195,16 @@ VkPhysicalDevice r_pick_physical_device(VkInstance instance);
 uint32_t r_find_queue_family(VkPhysicalDevice physical_device, VkSurfaceKHR surface, VkQueueFlags flags);
 void r_log_queue_properties(VkPhysicalDevice physical_device, VkSurfaceKHR surface);
 
-#define RVK_MAX_FRAMES_IN_FLIGHT 2
 typedef struct {
     VkPhysicalDevice physical;
     VkDevice logical;
     uint32_t queue_family_index;
     VkQueue queue;
     VkCommandPool command_pool;
-    VkSemaphore image_available_sems[RVK_MAX_FRAMES_IN_FLIGHT];
-    VkSemaphore render_finished_sems[RVK_MAX_FRAMES_IN_FLIGHT];
-    VkFence fences[RVK_MAX_FRAMES_IN_FLIGHT];
-    VkCommandBuffer cmd_buffs[RVK_MAX_FRAMES_IN_FLIGHT];
+    VkSemaphore image_available_sem;
+    VkSemaphore render_finished_sem;
+    VkFence fence;
+    VkCommandBuffer cmd_buff;
 } Rvk_Device;
 
 typedef struct {
@@ -322,7 +321,7 @@ void r_destroy_rvk_buffer(VkDevice device, Rvk_Buffer buffer);
 bool r_wait_reset_fence(VkDevice device, VkFence *fence);
 bool r_acquire_next_image(VkDevice device, VkSwapchainKHR swapchain, VkSemaphore image_available, uint32_t *image_index);
 bool r_reset_begin_cmd_buff(VkCommandBuffer cmd_buff);
-bool r_submit(Rvk_Device device, uint32_t current_frame);
+bool r_submit(Rvk_Device device);
 bool r_present(VkQueue queue, VkSemaphore render_finished, uint32_t image_index, VkSwapchainKHR swapchain);
 void r_cmd_begin_render_pass(VkCommandBuffer cb, VkRenderPass rp, VkFramebuffer fb, VkExtent2D extent, float r, float g, float b, float a);
 bool r_transition_image_layout(Rvk_Device device, VkImage image, VkImageLayout old_layout, VkImageLayout new_layout);
@@ -757,28 +756,24 @@ Rvk_Device r_create_rvk_device(VkInstance instance, VkSurfaceKHR surface, Rvk_De
                                       .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
                                       .queueFamilyIndex = device.queue_family_index));
 
-    RVK_ASSERT(vk_allocate_command_buffers(device.logical, device.cmd_buffs,
+    RVK_ASSERT(vk_allocate_command_buffers(device.logical, &device.cmd_buff,
                                            .commandPool = device.command_pool,
                                            .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-                                           .commandBufferCount = RVK_MAX_FRAMES_IN_FLIGHT));
+                                           .commandBufferCount = 1));
 
-    for (size_t i = 0; i < RVK_MAX_FRAMES_IN_FLIGHT; i++) {
-        RVK_ASSERT(vk_create_semaphore(device.logical, NULL, &device.image_available_sems[i]));
-        RVK_ASSERT(vk_create_semaphore(device.logical, NULL, &device.render_finished_sems[i]));
-        RVK_ASSERT(vk_create_fence(device.logical, NULL, &device.fences[i], .flags = VK_FENCE_CREATE_SIGNALED_BIT));
-    }
+    RVK_ASSERT(vk_create_semaphore(device.logical, NULL, &device.image_available_sem));
+    RVK_ASSERT(vk_create_semaphore(device.logical, NULL, &device.render_finished_sem));
+    RVK_ASSERT(vk_create_fence(device.logical, NULL, &device.fence, .flags = VK_FENCE_CREATE_SIGNALED_BIT));
 
     return device;
 }
 
 void r_destroy_rvk_device(Rvk_Device device)
 {
-    for (size_t i = 0; i < RVK_MAX_FRAMES_IN_FLIGHT; i++) {
-        vkDestroyFence(device.logical, device.fences[i], NULL);
-        vkDestroySemaphore(device.logical, device.image_available_sems[i], NULL);
-        vkDestroySemaphore(device.logical, device.render_finished_sems[i], NULL);
-    }
-    vkFreeCommandBuffers(device.logical, device.command_pool, RVK_MAX_FRAMES_IN_FLIGHT, device.cmd_buffs);
+    vkDestroyFence(device.logical, device.fence, NULL);
+    vkDestroySemaphore(device.logical, device.image_available_sem, NULL);
+    vkDestroySemaphore(device.logical, device.render_finished_sem, NULL);
+    vkFreeCommandBuffers(device.logical, device.command_pool, 1, &device.cmd_buff);
     vkDestroyCommandPool(device.logical, device.command_pool, NULL);
     vkDestroyDevice(device.logical, NULL);
 }
@@ -1690,21 +1685,21 @@ bool r_reset_begin_cmd_buff(VkCommandBuffer cmd_buff)
     return true;
 }
 
-bool r_submit(Rvk_Device device, uint32_t current_frame)
+bool r_submit(Rvk_Device device)
 {
     VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
     // VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT;
     VkSubmitInfo submit = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .commandBufferCount = 1,
-        .pCommandBuffers = &device.cmd_buffs[current_frame],
+        .pCommandBuffers = &device.cmd_buff,
         .signalSemaphoreCount = 1,
-        .pSignalSemaphores = &device.render_finished_sems[current_frame],
+        .pSignalSemaphores = &device.render_finished_sem,
         .waitSemaphoreCount = 1,
-        .pWaitSemaphores = &device.image_available_sems[current_frame],
+        .pWaitSemaphores = &device.image_available_sem,
         .pWaitDstStageMask = &wait_stage,
     };
-    return RVK(vkQueueSubmit(device.queue, 1, &submit, device.fences[current_frame]));
+    return RVK(vkQueueSubmit(device.queue, 1, &submit, device.fence));
 }
 
 bool r_present(VkQueue queue, VkSemaphore render_finished, uint32_t image_index, VkSwapchainKHR swapchain)

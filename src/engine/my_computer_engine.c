@@ -316,10 +316,10 @@ bool window_should_close()
     if (result) {
         wait_idle();
     } else {
-        r_wait_reset_fence(vk_ctx.device.logical, &vk_ctx.device.fences[0]);
+        r_wait_reset_fence(vk_ctx.device.logical, &vk_ctx.device.fence);
         r_acquire_next_image(vk_ctx.device.logical, vk_ctx.swapchain.handle,
-                vk_ctx.device.image_available_sems[0], &frame_ctx.img_idx);
-        r_reset_begin_cmd_buff(vk_ctx.device.cmd_buffs[0]);
+                             vk_ctx.device.image_available_sem, &frame_ctx.img_idx);
+        r_reset_begin_cmd_buff(vk_ctx.device.cmd_buff);
     }
 
     return result;
@@ -344,9 +344,9 @@ void end_drawing()
         end_render_pass();
 
     /* submit the command buffer and present when ready */
-    RVK(vkEndCommandBuffer(vk_ctx.device.cmd_buffs[0]));
-    r_submit(vk_ctx.device, 0);
-    r_present(vk_ctx.device.queue, vk_ctx.device.render_finished_sems[0], frame_ctx.img_idx, vk_ctx.swapchain.handle);
+    RVK(vkEndCommandBuffer(vk_ctx.device.cmd_buff));
+    r_submit(vk_ctx.device);
+    r_present(vk_ctx.device.queue, vk_ctx.device.render_finished_sem, frame_ctx.img_idx, vk_ctx.swapchain.handle);
 
     end_timer();
     poll_input_events();
@@ -500,19 +500,14 @@ Matrix get_mvp()
     return MatrixMultiply(model, view_proj);
 }
 
-VkCommandBuffer get_current_cmd_buff()
-{
-    return vk_ctx.device.cmd_buffs[0];
-}
-
 VkCommandBuffer get_command_buffer()
 {
-    return vk_ctx.device.cmd_buffs[0];
+    return vk_ctx.device.cmd_buff;
 }
 
 void set_viewport_scissor()
 {
-    r_cmd_set_viewport_scissor(vk_ctx.device.cmd_buffs[0], vk_ctx.swapchain.extent);
+    r_cmd_set_viewport_scissor(vk_ctx.device.cmd_buff, vk_ctx.swapchain.extent);
 }
 
 void wait_idle()
@@ -1025,7 +1020,7 @@ void draw_text_at_base_ex(Font font, const char *text, size_t text_len, int x, i
 
     }
 
-    VkCommandBuffer cb = vk_ctx.device.cmd_buffs[0];
+    VkCommandBuffer cb = vk_ctx.device.cmd_buff;
     Rvk_Pipeline pipeline = get_pipeline(PIPELINE_TEXT);
     vkCmdBindPipeline(cb, 0, pipeline.handle);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout,
@@ -1315,18 +1310,17 @@ void begin_render_pass(Color color)
         .clearValueCount = ARRAY_LEN(clear_values),
         .pClearValues = clear_values,
     };
-    vkCmdBeginRenderPass(vk_ctx.device.cmd_buffs[0], &begin_rp, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBeginRenderPass(vk_ctx.device.cmd_buff, &begin_rp, VK_SUBPASS_CONTENTS_INLINE);
 }
 
 void end_render_pass()
 {
-    vkCmdEndRenderPass(vk_ctx.device.cmd_buffs[0]);
+    vkCmdEndRenderPass(vk_ctx.device.cmd_buff);
 }
 
 void bind_graphics_pipeline(VkPipeline pl)
 {
-    VkCommandBuffer cmd_buff = vk_ctx.device.cmd_buffs[0];
-    vkCmdBindPipeline(cmd_buff, VK_PIPELINE_BIND_POINT_GRAPHICS, pl);
+    vkCmdBindPipeline(vk_ctx.device.cmd_buff, VK_PIPELINE_BIND_POINT_GRAPHICS, pl);
 }
 
 void rotate_y(float angle)
@@ -2207,7 +2201,7 @@ void update_model_animation_bones(Model model, Model_Animation anim, float frame
     if (next_frame >= anim.key_frames.count) next_frame = next_frame%anim.key_frames.count;
 
     Key_Frame key_frame_curr = anim.key_frames.items[curr_frame];
-    Key_Frame key_frame_next = anim.key_frames.items[curr_frame];
+    Key_Frame key_frame_next = anim.key_frames.items[next_frame];
 
     Matrix bind_pose_matrix = {0};
     Matrix curr_pose_matrix = {0};
@@ -2290,17 +2284,15 @@ void update_model_animation_vertex_buffers(Model model)
         }
 
         if (buffer_needs_update) {
-            // TODO: need barriers?
-
-            VkCommandBuffer tmp_cmd_buff = vk_ctx.device.cmd_buffs[0];
+            // TODO: I should look into whether or not I need barriers here, I think I might not need them...
             size_t size = mesh->cpu.anim_positions.count*sizeof(*mesh->cpu.anim_positions.items);
             memcpy(mesh->gpu.staging_vertex.mapped, mesh->cpu.anim_positions.items, size);
-            r_copy_buffer(tmp_cmd_buff, mesh->gpu.staging_vertex.info.buffer, mesh->gpu.vertex.info.buffer, size);
+            r_copy_buffer(vk_ctx.device.cmd_buff, mesh->gpu.staging_vertex.info.buffer, mesh->gpu.vertex.info.buffer, size);
 
             if (mesh->cpu.normals.count) {
                 size = mesh->cpu.anim_normals.count*sizeof(*mesh->cpu.anim_normals.items);
                 memcpy(mesh->gpu.staging_normal.mapped, mesh->cpu.anim_normals.items, size);
-                r_copy_buffer(tmp_cmd_buff, mesh->gpu.staging_normal.info.buffer, mesh->gpu.normal.info.buffer, size);
+                r_copy_buffer(vk_ctx.device.cmd_buff, mesh->gpu.staging_normal.info.buffer, mesh->gpu.normal.info.buffer, size);
             }
         }
     }
