@@ -1323,12 +1323,28 @@ void bind_graphics_pipeline(VkPipeline pl)
     vkCmdBindPipeline(vk_ctx.device.cmd_buff, VK_PIPELINE_BIND_POINT_GRAPHICS, pl);
 }
 
+void rotate_x(float angle)
+{
+    if (mat_stack_p > 0)
+        mat_stack[mat_stack_p - 1] = MatrixMultiply(MatrixRotateX(angle), mat_stack[mat_stack_p - 1]);
+    else
+        r_log(RVK_ERROR, "no matrix available to rotate x");
+}
+
 void rotate_y(float angle)
 {
     if (mat_stack_p > 0)
         mat_stack[mat_stack_p - 1] = MatrixMultiply(MatrixRotateY(angle), mat_stack[mat_stack_p - 1]);
     else
         r_log(RVK_ERROR, "no matrix available to rotate y");
+}
+
+void rotate_z(float angle)
+{
+    if (mat_stack_p > 0)
+        mat_stack[mat_stack_p - 1] = MatrixMultiply(MatrixRotateZ(angle), mat_stack[mat_stack_p - 1]);
+    else
+        r_log(RVK_ERROR, "no matrix available to rotate z");
 }
 
 void init_draw_model_uniform()

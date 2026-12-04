@@ -1,6 +1,6 @@
 # Render animations (update draw_model)
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 97
 - TAGS: animation
 

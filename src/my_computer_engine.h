@@ -310,7 +310,9 @@ Matrix get_view();
 Matrix get_model();
 Matrix get_mvp();
 void matrix_cat(Matrix m);
+void rotate_x(float angle);
 void rotate_y(float angle);
+void rotate_z(float angle);
 
 /////////////////////////////////////////////
 /* input */

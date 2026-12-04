@@ -1,6 +1,6 @@
 # update_model_animation
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 98
 - TAGS: animation
 
