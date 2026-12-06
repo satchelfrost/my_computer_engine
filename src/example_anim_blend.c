@@ -54,7 +54,7 @@ Camera camera = {
 
 int main()
 {
-    init_window(1600, 900, "example animation blend");
+    init_window(1600, 900, "example animation blend - WIP");
     Robot robot = create_robot();
 
     while (!window_should_close()) {

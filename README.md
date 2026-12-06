@@ -43,18 +43,9 @@ int main()
 * vulkan validation layers
 * x86_64-w64-mingw32-gcc (not strictly required)
 
-## future android dependencies for meta quest build (NOT WORKING, just here so I don't forget)
-* Android NDK version: `21.0.6113669`
-* Android SDK using API: `29` (specifically SDK tools `29.0.2`)
-* adb
-* keytool
-
 ## development tools (not strictly required)
 * [nob](https://github.com/tsoding/nob.h) - build system (included)
 * [tatr](https://github.com/tsoding/tatr) - task tracking
 * [renderdoc](https://renderdoc.org/builds) - computer graphics debugging
 * [gf2](https://github.com/nakst/gf) - front end for gdb
 * x86_64-w64-mingw32-gcc - cross compiling to windows
-
-## Getting started
-* TODO
