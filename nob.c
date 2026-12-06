@@ -38,7 +38,6 @@ const char *examples[] = {
     "example_text_editing",
     "example_textured_rectangle",
     "example_audio",
-    "example_anim_blend",
 };
 
 struct {
