@@ -273,6 +273,7 @@ bool r_init_framebuffers(VkDevice device, Rvk_Swapchain *swapchain, VkRenderPass
 /* default state create info initializers for when you are creating pipelines */
 VkPipelineDepthStencilStateCreateInfo *r_temp_default_depth_stencil_state_ci(void);
 VkPipelineRasterizationStateCreateInfo *r_temp_default_rasterization_state_ci(void);
+VkPipelineRasterizationStateCreateInfo *r_temp_ccw_rasterization_state_ci(void);
 VkPipelineRasterizationStateCreateInfo *r_temp_line_rasterization_state_ci(void);
 VkPipelineRasterizationStateCreateInfo *r_temp_default_point_rasterization_state_ci(void);
 VkPipelineRasterizationStateCreateInfo *r_temp_default_line_rasterization_state_ci(void);
@@ -1139,6 +1140,19 @@ VkPipelineRasterizationStateCreateInfo *r_temp_default_rasterization_state_ci(vo
     return ci;
 }
 
+VkPipelineRasterizationStateCreateInfo *r_temp_ccw_rasterization_state_ci(void)
+{
+    VkPipelineRasterizationStateCreateInfo *ci = r_temp_calloc(sizeof(*ci));
+    *ci = (VkPipelineRasterizationStateCreateInfo) {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .polygonMode = VK_POLYGON_MODE_FILL,
+        .lineWidth = 1.0f,
+        .cullMode = VK_CULL_MODE_BACK_BIT,
+        .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+    };
+    return ci;
+}
+
 VkPipelineRasterizationStateCreateInfo *r_temp_line_rasterization_state_ci(void)
 {
     VkPipelineRasterizationStateCreateInfo *ci = r_temp_calloc(sizeof(*ci));
@@ -1182,7 +1196,6 @@ VkPipelineMultisampleStateCreateInfo *r_temp_default_multisample_state_ci(void)
     };
     return ci;
 }
-
 
 VkPipelineViewportStateCreateInfo *r_temp_default_viewport_state_ci(VkExtent2D extent)
 {

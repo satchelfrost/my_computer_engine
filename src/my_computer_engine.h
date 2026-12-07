@@ -516,10 +516,12 @@ Model load_model_gltf(const char *file_path);
 Model load_model_gltf_into_memory(const char *file_path);
 Model_Animations load_model_animations_gltf(const char *file_path);
 void update_model_animation(Model model, Model_Animation anim, float frame);
+void update_model_animation_ex(Model model, Model_Animation anim0, float frame0, Model_Animation anim1, float frame1, float blend);
 void load_model_gpu(Model *model);
 void unload_model(Model model);
 void draw_model(Model model);
 void draw_mesh(Mesh mesh);
+void draw_mesh_no_culling(Mesh mesh);
 
 typedef enum {
     SHAPE_3D_CUBE,

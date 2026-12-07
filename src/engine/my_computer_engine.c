@@ -81,7 +81,8 @@ typedef enum {
 } Descriptor_Set_Name;
 
 typedef enum {
-    PIPELINE_DRAW_MODEL,
+    PIPELINE_DRAW_MODEL_CCW,
+    PIPELINE_DRAW_MODEL_NO_CULLING,
     PIPELINE_TEXT,
     PIPELINE_PRIMITIVE_2D,
     PIPELINE_PRIMITIVE_2D_TEXTURE,
@@ -1222,6 +1223,52 @@ Rvk_Pipeline create_triangle_rvk_pipeline(const char *vert_shader, const char *f
     return pl;
 }
 
+Rvk_Pipeline create_ccw_triangle_rvk_pipeline(const char *vert_shader, const char *frag_shader, VkPipelineLayout layout, VkPipelineVertexInputStateCreateInfo vert_input)
+{
+    Rvk_Pipeline pl = {.layout = layout};
+    VkPipelineShaderStageCreateInfo stages[2];
+    String_Builder sb = {0};
+
+    /* load shaders */
+    read_entire_file(vert_shader, &sb);
+    stages[0] = r_create_vertex_stage_ci(vk_ctx.device.logical, sb.count, (uint32_t*)sb.items);
+    assert(stages[0].module);
+    sb.count = 0; // reuse memory
+    read_entire_file(frag_shader, &sb);
+    stages[1] = r_create_fragment_stage_ci(vk_ctx.device.logical, sb.count, (uint32_t*)sb.items);
+    assert(stages[1].module);
+    sb.count = 0;
+
+    VkPipelineVertexInputStateCreateInfo *p_vert_input = NULL;
+    if (vert_input.sType != VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO)
+        p_vert_input = r_temp_default_empty_input_state_ci();
+    else
+        p_vert_input = &vert_input;
+
+    /* temporary allocator */
+    size_t temp_alloc_save_point = r_temp_save();
+    vk_create_graphics_pipeline(vk_ctx.device.logical, NULL, NULL, &pl.handle,
+                                .stageCount = ARRAY_LEN(stages),
+                                .pStages = stages,
+                                .pVertexInputState = p_vert_input,
+                                .pInputAssemblyState = r_temp_default_input_assembly_state_ci(),
+                                .pViewportState = r_temp_default_viewport_state_ci(vk_ctx.swapchain.extent),
+                                .pRasterizationState = r_temp_ccw_rasterization_state_ci(),
+                                .pMultisampleState = r_temp_default_multisample_state_ci(),
+                                .pDepthStencilState = r_temp_default_depth_stencil_state_ci(),
+                                .pColorBlendState = r_temp_default_color_blend_state_ci(),
+                                .pDynamicState = r_temp_default_dynamic_state_ci(),
+                                .layout = pl.layout,
+                                .renderPass = vk_ctx.swapchain.render_pass);
+    r_temp_rewind(temp_alloc_save_point);
+
+    vkDestroyShaderModule(vk_ctx.device.logical, stages[0].module, NULL);
+    vkDestroyShaderModule(vk_ctx.device.logical, stages[1].module, NULL);
+    sb_free(sb);
+
+    return pl;
+}
+
 Rvk_Pipeline create_triangle_blend_rvk_pipeline(const char *vert_shader, const char *frag_shader, VkPipelineLayout layout, VkPipelineVertexInputStateCreateInfo vert_input)
 {
     Rvk_Pipeline pl = {.layout = layout};
@@ -1597,7 +1644,7 @@ void load_model_gpu(Model *model)
 void draw_model(Model model)
 {
     VkCommandBuffer cb = get_command_buffer();
-    Rvk_Pipeline pipeline = get_pipeline(PIPELINE_DRAW_MODEL);
+    Rvk_Pipeline pipeline = get_pipeline(PIPELINE_DRAW_MODEL_CCW);
     bind_graphics_pipeline(pipeline.handle);
     set_viewport_scissor();
 
@@ -1627,7 +1674,34 @@ void draw_model(Model model)
 void draw_mesh(Mesh mesh)
 {
     VkCommandBuffer cb = get_command_buffer();
-    Rvk_Pipeline pipeline = get_pipeline(PIPELINE_DRAW_MODEL);
+    Rvk_Pipeline pipeline = get_pipeline(PIPELINE_DRAW_MODEL_CCW);
+    bind_graphics_pipeline(pipeline.handle);
+    set_viewport_scissor();
+
+    /* at some point we may want to get the model matrix from scene data */
+    standard.draw_model.push_const.model = MatrixToFloatV(get_model());
+
+    standard.draw_model.push_const.attribute_mask = mesh.gpu.mask;
+    standard.draw_model.push_const.material_mask = mesh.material.mask;
+    uint32_t color = color_to_uint32_t(mesh.material.color);
+    uint32_t default_color = color_to_uint32_t(MAGENTA);
+    standard.draw_model.push_const.color = color ? color : default_color;
+    VkShaderStageFlags flags = VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT;
+    size_t size = sizeof(standard.draw_model.push_const);
+    vkCmdPushConstants(cb, pipeline.layout, flags, 0, size, &standard.draw_model.push_const);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            pipeline.layout, 0, 1,
+                            &mesh.gpu.ds, 0, NULL);
+    VkDeviceSize offsets[] = {0};
+    vkCmdBindVertexBuffers(cb, 0, 1, &mesh.gpu.vertex.info.buffer, offsets);
+    vkCmdBindIndexBuffer(cb, mesh.gpu.index.info.buffer, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(cb, mesh.cpu.indices.count, 1, 0, 0, 0);
+}
+
+void draw_mesh_no_culling(Mesh mesh)
+{
+    VkCommandBuffer cb = get_command_buffer();
+    Rvk_Pipeline pipeline = get_pipeline(PIPELINE_DRAW_MODEL_NO_CULLING);
     bind_graphics_pipeline(pipeline.handle);
     set_viewport_scissor();
 
@@ -1833,9 +1907,9 @@ VkDescriptorSetLayout *get_descriptor_set_layout(Descriptor_Set_Name ds_name)
     return ds_layout;
 }
 
-Rvk_Pipeline create_draw_model_pipeline()
+Rvk_Pipeline create_draw_model_pipeline(bool ccw)
 {
-    Rvk_Pipeline pipeline = standard.pipelines[PIPELINE_DRAW_MODEL];
+    Rvk_Pipeline pipeline = standard.pipelines[(ccw) ? PIPELINE_DRAW_MODEL_CCW : PIPELINE_DRAW_MODEL_NO_CULLING];
     if (pipeline.handle != VK_NULL_HANDLE) printf("WARNING: memory leak create_draw_model_pipeline\n");
 
     VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -1868,11 +1942,19 @@ Rvk_Pipeline create_draw_model_pipeline()
         .pVertexAttributeDescriptions = vert_attrs,
     };
 
-    pipeline = create_triangle_rvk_pipeline("shaders/draw_model.vert.glsl.spv",
-                                            "shaders/draw_model.frag.glsl.spv",
-                                            layout,
-                                            vertex_input_ci);
-    standard.pipelines[PIPELINE_DRAW_MODEL] = pipeline;
+    if (ccw) {
+        pipeline = create_ccw_triangle_rvk_pipeline("shaders/draw_model.vert.glsl.spv",
+                                                    "shaders/draw_model.frag.glsl.spv",
+                                                    layout,
+                                                    vertex_input_ci);
+        standard.pipelines[PIPELINE_DRAW_MODEL_CCW] = pipeline;
+    } else {
+        pipeline = create_triangle_rvk_pipeline("shaders/draw_model.vert.glsl.spv",
+                                                "shaders/draw_model.frag.glsl.spv",
+                                                layout,
+                                                vertex_input_ci);
+        standard.pipelines[PIPELINE_DRAW_MODEL_NO_CULLING] = pipeline;
+    }
     return pipeline;
 }
 
@@ -1965,10 +2047,11 @@ Rvk_Pipeline get_pipeline(Pipeline_Name pl_name)
     if (pipeline.handle != VK_NULL_HANDLE) return pipeline;
 
     switch (pl_name) {
-    case PIPELINE_DRAW_MODEL:           pipeline = create_draw_model_pipeline();           break;
-    case PIPELINE_TEXT:                 pipeline = create_text_pipeline();                 break;
-    case PIPELINE_PRIMITIVE_2D:         pipeline = create_primitive_2D_pipeline();         break;
-    case PIPELINE_PRIMITIVE_2D_TEXTURE: pipeline = create_primitive_2D_texture_pipeline(); break;
+    case PIPELINE_DRAW_MODEL_CCW:        pipeline = create_draw_model_pipeline(true);       break;
+    case PIPELINE_DRAW_MODEL_NO_CULLING: pipeline = create_draw_model_pipeline(false);      break;
+    case PIPELINE_TEXT:                  pipeline = create_text_pipeline();                 break;
+    case PIPELINE_PRIMITIVE_2D:          pipeline = create_primitive_2D_pipeline();         break;
+    case PIPELINE_PRIMITIVE_2D_TEXTURE:  pipeline = create_primitive_2D_texture_pipeline(); break;
     default: UNREACHABLE("unreachable get_pipeline()");
     }
 
@@ -2064,7 +2147,7 @@ void draw_shape_3D(Shape_3D shape)
 {
     if (!standard.shapes_3D.meshes.count) init_standard_3D_shapes();
     if (shape >= 0 && shape < SHAPE_3D_COUNT)
-        draw_mesh(standard.shapes_3D.meshes.items[shape]);
+        draw_mesh_no_culling(standard.shapes_3D.meshes.items[shape]);
 }
 
 Model get_standard_shapes()
@@ -2258,6 +2341,82 @@ void update_model_animation_bones(Model model, Model_Animation anim, float frame
     }
 }
 
+void update_model_animation_bones_ex(Model model, Model_Animation anim0, float frame0, Model_Animation anim1, float frame1, float blend)
+{
+    if (!(anim0.key_frames.count &&
+          anim1.key_frames.count &&
+          model.bones.count &&
+          0 <= blend && blend <= 1.0)) return;
+
+    /* anim0 */
+    size_t curr_frame0 = frame0;
+    size_t next_frame0 = frame0 + 1;
+    float blend0 = CLAMP(frame0 - curr_frame0, 0.0, 1.0);
+    if (curr_frame0 >= anim0.key_frames.count) curr_frame0 = curr_frame0%anim0.key_frames.count;
+    if (next_frame0 >= anim0.key_frames.count) next_frame0 = next_frame0%anim0.key_frames.count;
+    Key_Frame key_frame0_curr = anim0.key_frames.items[curr_frame0];
+    Key_Frame key_frame0_next = anim0.key_frames.items[next_frame0];
+
+    /* anim1 */
+    size_t curr_frame1 = frame1;
+    size_t next_frame1 = frame1 + 1;
+    float blend1 = CLAMP(frame1 - curr_frame1, 0.0, 1.0);
+    if (curr_frame1 >= anim1.key_frames.count) curr_frame1 = curr_frame1%anim1.key_frames.count;
+    if (next_frame1 >= anim1.key_frames.count) next_frame1 = next_frame1%anim1.key_frames.count;
+    Key_Frame key_frame1_curr = anim1.key_frames.items[curr_frame1];
+    Key_Frame key_frame1_next = anim1.key_frames.items[next_frame1];
+
+    Matrix bind_pose_matrix = {0};
+    Matrix curr_pose_matrix = {0};
+
+    for (size_t i = 0; i < model.bones.count; i++) {
+        Bone *bone = &model.bones.items[i];
+
+        /* RTS for blend0 */
+        Transform curr_t0 = key_frame0_curr.items[i];
+        Transform next_t0 = key_frame0_next.items[i];
+        Vector3 translation0 = Vector3Lerp(curr_t0.translation, next_t0.translation, blend0);
+        Quaternion rotation0 = QuaternionSlerp(curr_t0.rotation, next_t0.rotation, blend0);
+        Vector3 scale0       = Vector3Lerp(curr_t0.scale, next_t0.scale, blend0);
+
+        /* RTS for blend1 */
+        Transform curr_t1 = key_frame1_curr.items[i];
+        Transform next_t1 = key_frame1_next.items[i];
+        Vector3 translation1 = Vector3Lerp(curr_t1.translation, next_t1.translation, blend1);
+        Quaternion rotation1 = QuaternionSlerp(curr_t1.rotation, next_t1.rotation, blend1);
+        Vector3 scale1       = Vector3Lerp(curr_t1.scale, next_t1.scale, blend1);
+
+        /* store the current pose */
+        bone->curr_pose.translation = Vector3Lerp(translation0, translation1, blend);
+        bone->curr_pose.rotation    = QuaternionSlerp(rotation0, rotation1, blend);
+        bone->curr_pose.scale       = Vector3Lerp(scale0, scale1, blend);
+
+        /* current pose matrix */
+        Matrix translate = MatrixTranslate(bone->curr_pose.translation.x,
+                                           bone->curr_pose.translation.y,
+                                           bone->curr_pose.translation.z);
+        Matrix rotate    = QuaternionToMatrix(bone->curr_pose.rotation);
+        Matrix scale     = MatrixScale(bone->curr_pose.scale.x,
+                                       bone->curr_pose.scale.y,
+                                       bone->curr_pose.scale.z);
+        curr_pose_matrix = MatrixMultiply(MatrixMultiply(scale, rotate), translate); // order -> S R T
+
+        /* bind pose matrix */
+        translate = MatrixTranslate(bone->bind_pose.translation.x,
+                                    bone->bind_pose.translation.y,
+                                    bone->bind_pose.translation.z);
+        rotate    = QuaternionToMatrix(bone->bind_pose.rotation);
+        scale     = MatrixScale(bone->bind_pose.scale.x,
+                                bone->bind_pose.scale.y,
+                                bone->bind_pose.scale.z);
+        bind_pose_matrix = MatrixMultiply(MatrixMultiply(scale, rotate), translate); // order -> S R T
+
+
+        /* runtime bone matrix */
+        bone->matrix = MatrixMultiply(MatrixInvert(bind_pose_matrix), curr_pose_matrix);
+    }
+}
+
 void update_model_animation_vertex_buffers(Model model)
 {
     for (size_t i = 0; i < model.meshes.count; i++) {
@@ -2318,6 +2477,15 @@ void update_model_animation(Model model, Model_Animation anim, float frame)
 {
     if (anim.key_frames.count && model.bones.count) {
         update_model_animation_bones(model, anim, frame);
+        update_model_animation_vertex_buffers(model);
+    }
+}
+
+void update_model_animation_ex(Model model, Model_Animation anim0, float frame0, Model_Animation anim1, float frame1, float blend)
+{
+    if (anim0.key_frames.count && anim1.key_frames.count && model.bones.count &&
+        0.0f <= blend && blend <= 1.0f) {
+        update_model_animation_bones_ex(model, anim0, frame0, anim1, frame1, blend);
         update_model_animation_vertex_buffers(model);
     }
 }
