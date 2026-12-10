@@ -105,6 +105,8 @@ static struct {
             struct {
                 float16 proj[EYE_COUNT];
                 float16 view[EYE_COUNT];
+                Vector4 light_pos;
+                Vector4 view_pos;
             } data;
         } uniform;
         struct {
@@ -441,6 +443,8 @@ void end_mode_3D()
 {
     standard.draw_model.uniform.data.proj[0] = MatrixToFloatV(get_projection());
     standard.draw_model.uniform.data.view[0] = MatrixToFloatV(get_view());
+    Vector4 cam_pos = {current_camera.position.x, current_camera.position.y, current_camera.position.z, 1.0f};
+    standard.draw_model.uniform.data.view_pos = cam_pos;
 
     if (standard.draw_model.uniform.buffer.mapped)
         memcpy(standard.draw_model.uniform.buffer.mapped,
@@ -1397,6 +1401,7 @@ void rotate_z(float angle)
 void init_draw_model_uniform()
 {
     standard.draw_model.uniform.buffer = r_create_mapped_uniform_buffer(vk_ctx.device, sizeof(standard.draw_model.uniform.data));
+    set_standard_light_pos((Vector3){2.0f, 2.0f, 5.0f});
 }
 
 bool rvk_buffers_equal(Rvk_Buffer a, Rvk_Buffer b)
@@ -1778,7 +1783,7 @@ VkDescriptorSetLayout *create_draw_model_ds_layout()
             .binding         = 0,
             .descriptorCount = 1,
             .descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-            .stageFlags      = VK_SHADER_STAGE_VERTEX_BIT,
+            .stageFlags      = VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,
         },
         {
             .binding         = 1,
@@ -2488,4 +2493,9 @@ void update_model_animation_ex(Model model, Model_Animation anim0, float frame0,
         update_model_animation_bones_ex(model, anim0, frame0, anim1, frame1, blend);
         update_model_animation_vertex_buffers(model);
     }
+}
+
+void set_standard_light_pos(Vector3 v)
+{
+    standard.draw_model.uniform.data.light_pos = (Vector4){v.x, v.y, v.z, 1.0};
 }

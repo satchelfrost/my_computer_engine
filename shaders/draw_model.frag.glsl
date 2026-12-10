@@ -12,6 +12,16 @@ layout (binding = 7) uniform sampler2D sampler_color;
 layout (binding = 8) uniform sampler2D sampler_normal;
 layout (binding = 9) uniform sampler2D sampler_metallic_roughness;
 
+#define EYE_LEFT  0
+#define EYE_RIGHT 1
+#define EYE_COUNT 2
+
+layout(binding = 0) uniform UBO {
+    mat4 proj[EYE_COUNT];
+    mat4 view[EYE_COUNT];
+    vec4 light_pos;
+    vec4 view_pos;
+} ubo;
 
 layout(push_constant) uniform constants {
     mat4 model;
@@ -32,7 +42,7 @@ layout(push_constant) uniform constants {
 #define MATERIAL_METALLIC_ROUGHNESS (1<<2)
 #define MATERIAL_NORMAL             (1<<3)
 
-#define AMBIENT 0.1f
+#define AMBIENT 0.3f
 
 vec4 srgb_to_linear(vec4 srgb)
 {
@@ -52,7 +62,7 @@ void main()
 
     if ((pc.attribute_mask&ATTRIBUTE_NORMAL) > 0) {
         vec4 world_pos = pc.model*vec4(in_position, 1.0);
-        vec3 light_pos = vec3(2.0, 2.0, 5.0);
+        vec3 light_pos = ubo.light_pos.xyz;
         vec3 n = normalize(in_normal);
         n = normalize(transpose(inverse(mat3(pc.model)))*n);
         vec3 to_light = normalize(light_pos - world_pos.xyz);

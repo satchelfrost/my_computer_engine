@@ -41,13 +41,13 @@ int main()
         anim_curr_frame = (anim_curr_frame + 1)%animation.key_frames.count;
         update_model_animation(model, anims.items[anim_index], anim_curr_frame);
 
-        begin_drawing(BLUE); {
-            begin_mode_3D(camera); {
+        begin_drawing(BLUE);
+            begin_mode_3D(camera);
                 draw_model(model);
-            } end_mode_3D();
+            end_mode_3D();
 
             draw_fps();
-        } end_drawing();
+        end_drawing();
     }
 
     unload_model(model);

@@ -522,6 +522,7 @@ void unload_model(Model model);
 void draw_model(Model model);
 void draw_mesh(Mesh mesh);
 void draw_mesh_no_culling(Mesh mesh);
+void set_standard_light_pos(Vector3 v);
 
 typedef enum {
     SHAPE_3D_CUBE,

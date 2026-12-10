@@ -24,6 +24,8 @@ layout(location = 4) out vec3 out_position;
 layout(binding = 0) uniform UBO {
     mat4 proj[EYE_COUNT];
     mat4 view[EYE_COUNT];
+    vec4 light_pos;
+    vec4 view_pos;
 } ubo;
 
 layout(std430, binding = 1) buffer normal_data {
